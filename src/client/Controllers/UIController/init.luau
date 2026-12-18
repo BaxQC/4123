@@ -5,7 +5,14 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local WaitFor = require(ReplicatedStorage.Packages.WaitFor)
 local Types = require(script.Types)
 
-local modules: { [string]: Types.ScreenModule } = {}
+local modules: { [string]: Types.ScreenModule } = {
+	MainMenu = require(script.Screens.MainMenu),
+	GameHud = require(script.Screens.GameHud),
+	Settings = require(script.Screens.Settings),
+	Pause = require(script.Screens.Pause),
+	Results = require(script.Screens.Results),
+	Tutorial = require(script.Screens.Tutorial),
+}
 
 local UIController = { Name = "UIController" }
 local registry: { [string]: any } = {}
