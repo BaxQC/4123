@@ -1,5 +1,6 @@
 --!strict
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Trove = require(ReplicatedStorage.Packages.Trove)
 local Charts = require(ReplicatedStorage.Charts)
@@ -34,6 +35,7 @@ end
 
 function MainMenu.new(context: Types.Context, gui: ScreenGui): Types.Screen
 	local trove = Trove.new()
+	local player = Players.LocalPlayer
 	local root = find(gui, "Root", "Frame") :: Frame?
 	local scroll = find(gui, "MapScroll", "ScrollingFrame") :: ScrollingFrame?
 	local templates = find(gui, "Templates", "Frame") :: Frame?
@@ -43,6 +45,14 @@ function MainMenu.new(context: Types.Context, gui: ScreenGui): Types.Screen
 	local selectedTab = "Story"
 	local cards: { { Frame: GuiObject, Map: Maps.MapInfo } } = {}
 	local favoriteId: string? = nil
+	local username = find(gui, "UsernameLabel", "TextLabel") :: TextLabel?
+	local initial = find(gui, "InitialLabel", "TextLabel") :: TextLabel?
+	if player and username then
+		username.Text = player.DisplayName
+	end
+	if player and initial then
+		initial.Text = string.upper(string.sub(player.DisplayName, 1, 1))
+	end
 
 	local function setLabel(name: string, text: string)
 		local label = find(gui, name, "TextLabel")
@@ -88,7 +98,8 @@ function MainMenu.new(context: Types.Context, gui: ScreenGui): Types.Screen
 		for _, entry in cards do
 			local stroke = entry.Frame:FindFirstChild("Stroke")
 			if stroke and stroke:IsA("UIStroke") then
-				stroke.Thickness = if entry.Map.Id == map.Id then 2 else 0
+				stroke.Color = entry.Map.CoverA
+				stroke.Thickness = if entry.Map.Id == map.Id then 3 else 0
 				stroke.Transparency = if entry.Map.Id == map.Id then 0.1 else 1
 			end
 		end
@@ -126,6 +137,11 @@ function MainMenu.new(context: Types.Context, gui: ScreenGui): Types.Screen
 					ColorSequenceKeypoint.new(0, map.CoverA),
 					ColorSequenceKeypoint.new(0.55, map.CoverB),
 					ColorSequenceKeypoint.new(1, map.CoverC),
+				})
+				cardGradient.Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.18),
+					NumberSequenceKeypoint.new(0.55, 0.28),
+					NumberSequenceKeypoint.new(1, 0.18),
 				})
 			end
 			local thumb = card:FindFirstChild("Thumb", true)

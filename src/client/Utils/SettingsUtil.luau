@@ -17,10 +17,10 @@ export type Settings = {
 
 local defaults: Settings = {
 	ColorSet = "Default",
-	BorderSkin = "corners",
-	BackgroundChevron = true,
+	BorderSkin = "none",
+	BackgroundChevron = false,
 	BackgroundTunnel = false,
-	BackgroundRays = true,
+	BackgroundRays = false,
 	NoteScale = 1,
 	Volume = 0.8,
 	HitSound = true,

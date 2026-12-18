@@ -1,7 +1,9 @@
 --!strict
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local GuiService = game:GetService("GuiService")
 local SoundService = game:GetService("SoundService")
+local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local Charts = require(ReplicatedStorage.Charts)
 local ColorSets = require(ReplicatedStorage.Config.ColorSets)
@@ -38,6 +40,9 @@ local bottomBarFill: Frame? = nil
 local sound: Sound? = nil
 local hitSound: Sound? = nil
 local missSound: Sound? = nil
+local missFilter: EqualizerSoundEffect? = nil
+local missFilterTween: Tween? = nil
+local missFilterToken = 0
 
 local phase: Types.Phase = "idle"
 local mapInfo: Maps.MapInfo? = nil
@@ -104,7 +109,7 @@ local function resolveHud(): boolean
 	noteLayer = findFrame(gui, "NoteLayer")
 	cursor = findFrame(gui, "Cursor")
 	borderElements = findFrame(gui, "BorderElements")
-	local layers = gui:FindFirstChild("BackgroundLayers", true)
+	local layers = if playfield then playfield:FindFirstChild("BackgroundLayers") else nil
 	backgroundLayers = if layers and layers:IsA("Frame") then layers else nil
 	leftPanel = findFrame(gui, "LeftPanel")
 	rightPanel = findFrame(gui, "RightPanel")
@@ -123,7 +128,7 @@ local function applyTheme(colorSet: ColorSets.ColorSet, current: SettingsUtil.Se
 		rightPanel.BackgroundColor3 = colorSet.Panel
 	end
 	if bottomBarFill then
-		bottomBarFill.BackgroundColor3 = colorSet.Accent
+		bottomBarFill.BackgroundColor3 = Color3.fromRGB(190, 190, 194)
 	end
 	if borderElements then
 		Visuals.ApplyBorder(borderElements, current.BorderSkin, colorSet.Accent)
@@ -138,7 +143,7 @@ local function applyTheme(colorSet: ColorSets.ColorSet, current: SettingsUtil.Se
 		)
 	end
 	if cursor then
-		cursor.BackgroundColor3 = colorSet.Notes[1] or colorSet.Accent
+		cursor.BackgroundColor3 = Color3.fromRGB(190, 104, 232)
 	end
 end
 
@@ -194,10 +199,11 @@ local function toNormalized(screenX: number, screenY: number): (number, number)
 	if not pf then
 		return 0.5, 0.5
 	end
+	local inset = GuiService:GetGuiInset()
 	local position = pf.AbsolutePosition
 	local size = pf.AbsoluteSize
-	local nx = if size.X > 0 then (screenX - position.X) / size.X else 0.5
-	local ny = if size.Y > 0 then (screenY - position.Y) / size.Y else 0.5
+	local nx = if size.X > 0 then (screenX - inset.X - position.X) / size.X else 0.5
+	local ny = if size.Y > 0 then (screenY - inset.Y - position.Y) / size.Y else 0.5
 	return math.clamp(nx, 0, 1), math.clamp(ny, 0, 1)
 end
 
@@ -233,6 +239,58 @@ local function playMissSound()
 	ms:Play()
 end
 
+local function resetMissFilter()
+	missFilterToken += 1
+	if missFilterTween then
+		missFilterTween:Cancel()
+		missFilterTween = nil
+	end
+	local filter = missFilter
+	if filter then
+		filter.LowGain = 0
+		filter.MidGain = 0
+		filter.HighGain = 0
+	end
+end
+
+local function affectMusicOnMiss()
+	local filter = missFilter
+	if not filter then
+		return
+	end
+
+	missFilterToken += 1
+	local token = missFilterToken
+	if missFilterTween then
+		missFilterTween:Cancel()
+	end
+
+	local drop = TweenService:Create(
+		filter,
+		TweenInfo.new(0.035, Enum.EasingStyle.Linear),
+		{ LowGain = -4, MidGain = -18, HighGain = -45 }
+	)
+	missFilterTween = drop
+	drop.Completed:Once(function(playbackState: Enum.PlaybackState)
+		if playbackState ~= Enum.PlaybackState.Completed or token ~= missFilterToken then
+			return
+		end
+		local recovery = TweenService:Create(
+			filter,
+			TweenInfo.new(0.32, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ LowGain = 0, MidGain = 0, HighGain = 0 }
+		)
+		missFilterTween = recovery
+		recovery.Completed:Once(function(state: Enum.PlaybackState)
+			if state == Enum.PlaybackState.Completed and token == missFilterToken then
+				missFilterTween = nil
+			end
+		end)
+		recovery:Play()
+	end)
+	drop:Play()
+end
+
 local function finishRun()
 	if phase == "finished" then
 		return
@@ -247,6 +305,7 @@ local function finishRun()
 	if snd then
 		snd:Stop()
 	end
+	resetMissFilter()
 	UserInputService.MouseIconEnabled = true
 	touchPos = nil
 	updateSnapshot()
@@ -316,11 +375,12 @@ local function onRender(dt: number)
 					if currentChart then
 						local x, y = Charts.NotePosition(note, songTime, currentChart.ApproachTime)
 						Renderer.ReleaseNote(r, event.Index)
-						Renderer.Pop(r, x, y, color, settings.NoteScale)
+						Renderer.Pop(r, x, y, color, settings.NoteScale, event.ScoreDelta, event.Judgment)
 					end
 				end
 				playHitSound(event.Judgment)
 			else
+				affectMusicOnMiss()
 				playMissSound()
 			end
 		end
@@ -396,6 +456,7 @@ local function startRun(mapId: string, difficultyName: string)
 	if snd then
 		snd:Stop()
 	end
+	resetMissFilter()
 	phase = "loading"
 	mapInfo = map
 	difficulty = difficultyName
@@ -474,6 +535,11 @@ function GameController.Start(_self: any)
 	songSound.Volume = 0.8
 	songSound.Parent = SoundService
 	sound = songSound
+
+	local newMissFilter = Instance.new("EqualizerSoundEffect")
+	newMissFilter.Name = "MissFilter"
+	newMissFilter.Parent = songSound
+	missFilter = newMissFilter
 
 	local newHitSound = Instance.new("Sound")
 	newHitSound.Name = "RhythmHit"
@@ -567,6 +633,7 @@ function GameController.Exit(_self: any)
 	if snd then
 		snd:Stop()
 	end
+	resetMissFilter()
 	if renderer then
 		Renderer.Destroy(renderer)
 		renderer = nil
@@ -598,6 +665,7 @@ end
 
 function GameController.Destroy(_self: any)
 	runToken += 1
+	resetMissFilter()
 	for _, connection in connections do
 		connection:Disconnect()
 	end
@@ -610,6 +678,7 @@ function GameController.Destroy(_self: any)
 	sound = nil
 	hitSound = nil
 	missSound = nil
+	missFilter = nil
 	if renderer then
 		Renderer.Destroy(renderer)
 		renderer = nil

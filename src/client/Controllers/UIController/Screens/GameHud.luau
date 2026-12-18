@@ -2,6 +2,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 local Trove = require(ReplicatedStorage.Packages.Trove)
 local Types = require(script.Parent.Parent.Types)
 
@@ -34,16 +35,66 @@ function GameHud.new(context: Types.Context, gui: ScreenGui): Types.Screen
 	gameController:Attach(gui)
 	local root = find(gui, "Root", "Frame") :: Frame?
 	local pauseButton = find(gui, "PauseButton", "TextButton") :: TextButton?
+	local judgeLabel = find(gui, "JudgeLabel", "TextLabel") :: TextLabel?
+	local comboLabel = find(gui, "ComboLabel", "TextLabel") :: TextLabel?
+	local scoreLabel = find(gui, "ScoreLabel", "TextLabel") :: TextLabel?
+	local judgeScale = if judgeLabel then judgeLabel:FindFirstChildOfClass("UIScale") else nil
+	local comboScale = if comboLabel then comboLabel:FindFirstChildOfClass("UIScale") else nil
+	local scoreScale = if scoreLabel then scoreLabel:FindFirstChildOfClass("UIScale") else nil
+	if judgeLabel and not judgeScale then
+		local scale = Instance.new("UIScale")
+		scale.Parent = judgeLabel
+		judgeScale = scale
+	end
+	if comboLabel and not comboScale then
+		local scale = Instance.new("UIScale")
+		scale.Parent = comboLabel
+		comboScale = scale
+	end
+	if scoreLabel and not scoreScale then
+		local scale = Instance.new("UIScale")
+		scale.Parent = scoreLabel
+		scoreScale = scale
+	end
+	local lastJudgeSerial = -1
+	local lastCombo = -1
+	local lastScore = -1
+
+	local function pulse(scale: UIScale?, peak: number)
+		if not scale then
+			return
+		end
+		scale.Scale = 1
+		local up = TweenService:Create(
+			scale,
+			TweenInfo.new(0.08, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+			{ Scale = peak }
+		)
+		local down = TweenService:Create(
+			scale,
+			TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ Scale = 1 }
+		)
+		up.Completed:Once(function(playbackState: Enum.PlaybackState)
+			if playbackState == Enum.PlaybackState.Completed then
+				down:Play()
+			end
+		end)
+		up:Play()
+	end
 
 	local function render()
+		if not gui.Enabled then
+			return
+		end
 		local snapshot = gameController:GetSnapshot()
 		setText(gui, "ComboLabel", tostring(snapshot.Combo))
 		setText(gui, "MaxComboLabel", tostring(snapshot.MaxCombo))
-		setText(gui, "ScoreLabel", string.format("%08d", snapshot.Score))
+		setText(gui, "ScoreLabel", tostring(snapshot.Score))
 		setText(
 			gui,
 			"AccuracyLabel",
-			if snapshot.HasAccuracy then string.format("%.2f%%", snapshot.Accuracy) else "--.--%"
+			if snapshot.HasAccuracy then string.format("%.0f%%", snapshot.Accuracy) else "--%"
 		)
 		setText(gui, "GradeLabel", snapshot.Grade)
 		setText(gui, "MissesLabel", tostring(snapshot.Misses))
@@ -60,6 +111,20 @@ function GameHud.new(context: Types.Context, gui: ScreenGui): Types.Screen
 		)
 		setText(gui, "JudgeLabel", snapshot.JudgeText)
 		setText(gui, "PauseCountLabel", tostring(snapshot.Pauses))
+		if snapshot.JudgeSerial ~= lastJudgeSerial then
+			lastJudgeSerial = snapshot.JudgeSerial
+			if snapshot.JudgeText ~= "" then
+				pulse(judgeScale, if snapshot.JudgeText == "PERFECT" then 1.3 else 1.18)
+			end
+		end
+		if snapshot.Combo > lastCombo then
+			pulse(comboScale, 1.12)
+		end
+		lastCombo = snapshot.Combo
+		if snapshot.Score > lastScore then
+			pulse(scoreScale, 1.045)
+		end
+		lastScore = snapshot.Score
 
 		local fill = find(gui, "BottomBarFill", "Frame") :: Frame?
 		if fill then
@@ -77,12 +142,12 @@ function GameHud.new(context: Types.Context, gui: ScreenGui): Types.Screen
 				elseif snapshot.Grade == "F" then Color3.fromRGB(255, 92, 92)
 				else Color3.fromRGB(246, 243, 252)
 		end
-		local judge = find(gui, "JudgeLabel", "TextLabel") :: TextLabel?
-		if judge then
-			judge.TextColor3 = if snapshot.JudgeText == "MISS"
+		if judgeLabel then
+			judgeLabel.TextColor3 = if snapshot.JudgeText == "MISS"
 				then Color3.fromRGB(255, 92, 92)
 				elseif snapshot.JudgeText == "PERFECT" then Color3.fromRGB(255, 212, 59)
-				else Color3.fromRGB(246, 243, 252)
+				elseif snapshot.JudgeText == "GREAT" then Color3.fromRGB(255, 255, 255)
+				else Color3.fromRGB(188, 192, 204)
 		end
 	end
 

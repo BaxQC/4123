@@ -2,9 +2,9 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
-local Charts = require(ReplicatedStorage.Charts)
 local GameConfig = require(ReplicatedStorage.Config.GameConfig)
 local Engine = require(script.Parent.Engine)
+local TargetField = require(script.Parent.TargetField)
 
 type TrailPoint = {
 	X: number,
@@ -15,60 +15,33 @@ export type Renderer = {
 	Playfield: Frame,
 	NoteLayer: Frame,
 	Cursor: Frame,
-	Pool: { Frame },
-	Active: { [number]: Frame },
+	Field: TargetField.Field,
 	Trail: { Frame },
 	TrailPoints: { TrailPoint },
 }
 
 local Renderer = {}
 
-local function acquire(renderer: Renderer): Frame
-	local pooled = table.remove(renderer.Pool)
-	if pooled then
-		pooled.Visible = true
-		return pooled
-	end
-	local frame = Instance.new("Frame")
-	frame.Name = "Note"
-	frame.AnchorPoint = Vector2.new(0.5, 0.5)
-	frame.BorderSizePixel = 0
-	frame.ZIndex = 3
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0.22, 0)
-	corner.Parent = frame
-	local stroke = Instance.new("UIStroke")
-	stroke.Thickness = 4
-	stroke.LineJoinMode = Enum.LineJoinMode.Round
-	stroke.Parent = frame
-	frame.Parent = renderer.NoteLayer
-	return frame
-end
-
-local function release(renderer: Renderer, index: number)
-	local frame = renderer.Active[index]
-	if not frame then
-		return
-	end
-	renderer.Active[index] = nil
-	frame.Visible = false
-	table.insert(renderer.Pool, frame)
-end
-
 function Renderer.new(playfield: Frame, noteLayer: Frame, cursor: Frame): Renderer
+	local field = TargetField.new(playfield, noteLayer)
+	local cursorStroke = cursor:FindFirstChildOfClass("UIStroke")
+	if cursorStroke then
+		cursorStroke.Transparency = 1
+	end
+	cursor.ZIndex = noteLayer.ZIndex + 3
 	local trailFrames: { Frame } = {}
 	local trailPoints: { TrailPoint } = {}
-	for index = 1, 6 do
+	for index = 1, 16 do
 		local dot = Instance.new("Frame")
 		dot.Name = "TrailDot"
 		dot.AnchorPoint = Vector2.new(0.5, 0.5)
 		dot.BorderSizePixel = 0
-		dot.BackgroundColor3 = Color3.fromRGB(255, 95, 162)
-		dot.ZIndex = 2
+		dot.BackgroundColor3 = Color3.fromHSV(0.78, 0.92, 1)
+		dot.ZIndex = noteLayer.ZIndex + 1
 		local corner = Instance.new("UICorner")
 		corner.CornerRadius = UDim.new(1, 0)
 		corner.Parent = dot
-		local size = 22 - index * 2
+		local size = math.max(2, 12 - (index - 1) * 0.62)
 		dot.Size = UDim2.fromOffset(size, size)
 		dot.Position = UDim2.fromScale(0.5, 0.5)
 		dot.Visible = false
@@ -80,20 +53,16 @@ function Renderer.new(playfield: Frame, noteLayer: Frame, cursor: Frame): Render
 		Playfield = playfield,
 		NoteLayer = noteLayer,
 		Cursor = cursor,
-		Pool = {},
-		Active = {},
+		Field = field,
 		Trail = trailFrames,
 		TrailPoints = trailPoints,
 	}
 end
 
 function Renderer.Clear(renderer: Renderer)
-	for index in renderer.Active do
-		release(renderer, index)
-	end
-	table.clear(renderer.Active)
+	TargetField.Clear(renderer.Field)
 	for _, child in renderer.NoteLayer:GetChildren() do
-		if child.Name == "Pop" then
+		if child.Name == "Pop" or child.Name == "ScorePop" or child.Name == "HitSpark" then
 			child:Destroy()
 		end
 	end
@@ -104,22 +73,27 @@ end
 
 function Renderer.Destroy(renderer: Renderer)
 	Renderer.Clear(renderer)
-	for _, frame in renderer.Pool do
-		frame:Destroy()
-	end
+	TargetField.Destroy(renderer.Field)
 	for _, dot in renderer.Trail do
 		dot:Destroy()
 	end
-	table.clear(renderer.Pool)
 	table.clear(renderer.Trail)
 	table.clear(renderer.TrailPoints)
 end
 
 function Renderer.ReleaseNote(renderer: Renderer, index: number)
-	release(renderer, index)
+	TargetField.ReleaseNote(renderer.Field, index)
 end
 
-function Renderer.Pop(renderer: Renderer, x: number, y: number, color: Color3, noteScale: number)
+function Renderer.Pop(
+	renderer: Renderer,
+	x: number,
+	y: number,
+	color: Color3,
+	noteScale: number,
+	scoreDelta: number,
+	judgment: string
+)
 	local area = renderer.Playfield.AbsoluteSize
 	if area.X <= 0 then
 		return
@@ -157,6 +131,67 @@ function Renderer.Pop(renderer: Renderer, x: number, y: number, color: Color3, n
 	tween.Completed:Connect(function()
 		pop:Destroy()
 	end)
+
+	local score = Instance.new("TextLabel")
+	score.Name = "ScorePop"
+	score.AnchorPoint = Vector2.new(0.5, 0.5)
+	score.Position = UDim2.fromScale(x, math.max(0.08, y - 0.035))
+	score.Size = UDim2.fromOffset(112, 24)
+	score.BackgroundTransparency = 1
+	score.BorderSizePixel = 0
+	score.Font = Enum.Font.GothamBlack
+	score.Text = string.format("+%d", scoreDelta)
+	score.TextColor3 = if judgment == "Perfect"
+		then Color3.fromRGB(255, 219, 132)
+		else Color3.fromRGB(255, 255, 255)
+	score.TextSize = 17
+	score.TextStrokeColor3 = Color3.fromRGB(18, 12, 16)
+	score.TextStrokeTransparency = 0.3
+	score.ZIndex = 8
+	score.Parent = renderer.NoteLayer
+	local scoreTween =
+		TweenService:Create(score, TweenInfo.new(0.42, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Position = UDim2.fromScale(x, math.max(0.04, y - 0.13)),
+			TextTransparency = 1,
+			TextStrokeTransparency = 1,
+		})
+	scoreTween.Completed:Once(function()
+		score:Destroy()
+	end)
+	scoreTween:Play()
+
+	local burstDistance = math.max(16, area.X * 0.045)
+	for index = 1, 8 do
+		local angle = (index - 1) * math.pi / 4
+		local particle = Instance.new("Frame")
+		particle.Name = "HitSpark"
+		particle.AnchorPoint = Vector2.new(0.5, 0.5)
+		particle.Position = UDim2.fromScale(x, y)
+		particle.Size = UDim2.fromOffset(if index % 2 == 0 then 5 else 7, if index % 2 == 0 then 5 else 7)
+		particle.Rotation = if index % 2 == 0 then 45 else 0
+		particle.BackgroundColor3 = if judgment == "Perfect" then Color3.fromRGB(255, 219, 132) else color
+		particle.BorderSizePixel = 0
+		particle.ZIndex = 7
+		local particleCorner = Instance.new("UICorner")
+		particleCorner.CornerRadius = UDim.new(0, 1)
+		particleCorner.Parent = particle
+		particle.Parent = renderer.NoteLayer
+		local distanceX = math.cos(angle) * burstDistance
+		local distanceY = math.sin(angle) * burstDistance
+		local sparkTween = TweenService:Create(
+			particle,
+			TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{
+				Position = UDim2.new(x, distanceX, y, distanceY),
+				Size = UDim2.fromOffset(1, 1),
+				BackgroundTransparency = 1,
+			}
+		)
+		sparkTween.Completed:Once(function()
+			particle:Destroy()
+		end)
+		sparkTween:Play()
+	end
 end
 
 function Renderer.Update(
@@ -174,48 +209,15 @@ function Renderer.Update(
 	if area.X <= 0 then
 		return
 	end
-	local baseSize = area.X * GameConfig.NoteSize * noteScale
-	local paletteCount = math.max(1, #palette)
-	local missTime = GameConfig.HitWindows.Miss
-
-	for index, note in notes do
-		if note.State == "pending" then
-			local rel = (time - (note.Time - approachTime)) / approachTime
-			if rel >= 0 and rel <= 1 + missTime / approachTime then
-				local x, y, scale = Charts.NotePosition(note, time, approachTime)
-				local size = baseSize * scale
-				local color = palette[(note.Index - 1) % paletteCount + 1]
-
-				local frame = renderer.Active[index]
-				if not frame then
-					frame = acquire(renderer)
-					renderer.Active[index] = frame
-				end
-				frame.Position = UDim2.fromScale(x, y)
-				frame.Size = UDim2.fromOffset(size, size)
-				frame.BackgroundColor3 = color
-				frame.BackgroundTransparency = 1
-				local stroke = frame:FindFirstChildOfClass("UIStroke")
-				if stroke then
-					stroke.Color = color
-					stroke.Thickness = math.max(2, 4 * scale)
-					stroke.Transparency = 0.16
-				end
-			elseif renderer.Active[index] then
-				release(renderer, index)
-			end
-		elseif renderer.Active[index] then
-			release(renderer, index)
-		end
-	end
+	TargetField.Update(renderer.Field, notes, time, approachTime, palette, noteScale)
 
 	local cursor = renderer.Cursor
 	cursor.Visible = showCursor
+	local cursorSize = area.X * 0.075
+	cursor.Size = UDim2.fromOffset(cursorSize, cursorSize)
 	if showCursor then
 		cursor.Position = UDim2.fromScale(cursorX, cursorY)
-		if palette[1] then
-			cursor.BackgroundColor3 = palette[1]
-		end
+		cursor.BackgroundColor3 = Color3.fromRGB(190, 104, 232)
 	end
 
 	local points = renderer.TrailPoints
@@ -224,18 +226,19 @@ function Renderer.Update(
 	for index = 2, #points do
 		local point = points[index]
 		local previous = points[index - 1]
-		point.X += (previous.X - point.X) * 0.45
-		point.Y += (previous.Y - point.Y) * 0.45
+		point.X += (previous.X - point.X) * 0.46
+		point.Y += (previous.Y - point.Y) * 0.46
 	end
 	for index, dot in renderer.Trail do
 		dot.Visible = showCursor
 		if showCursor then
 			local point = points[index]
 			dot.Position = UDim2.fromScale(point.X, point.Y)
-			if palette[1] then
-				dot.BackgroundColor3 = palette[1]
-			end
-			dot.BackgroundTransparency = 0.25 + index * 0.1
+			local progress = (index - 1) / math.max(1, #renderer.Trail - 1)
+			local size = math.max(2, area.X * 0.06 * (1 - progress * 0.94))
+			dot.Size = UDim2.fromOffset(size, size)
+			dot.BackgroundColor3 = Color3.fromHSV((0.78 + progress * 0.57) % 1, 0.92, 1)
+			dot.BackgroundTransparency = 0.04 + progress * 0.78
 		end
 	end
 end

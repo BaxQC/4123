@@ -8,6 +8,8 @@ local Types = require(script.Parent.Types)
 
 export type NoteState = {
 	Time: number,
+	StartX: number,
+	StartY: number,
 	X: number,
 	Y: number,
 	Index: number,
@@ -20,6 +22,7 @@ export type Event = {
 	Index: number,
 	Judgment: string,
 	Time: number,
+	ScoreDelta: number,
 }
 
 export type Engine = {
@@ -47,6 +50,8 @@ function Engine.new(chart: Charts.Chart, noteScale: number): Engine
 	for index, note in chart.Notes do
 		notes[index] = {
 			Time = note.Time,
+			StartX = note.StartX,
+			StartY = note.StartY,
 			X = note.X,
 			Y = note.Y,
 			Index = note.Index,
@@ -92,6 +97,7 @@ local function hit(engine: Engine, note: NoteState, index: number, time: number)
 	engine.NotesHit += 1
 	engine.Judged += 1
 	engine.AccuracySum += GameConfig.JudgmentWeights[judgment]
+	local previousScore = engine.Score
 	engine.Score += Score.NoteScore(judgment, engine.Combo)
 	engine.Health = math.min(1, engine.Health + 0.015)
 	engine.JudgeText = string.upper(judgment)
@@ -102,6 +108,7 @@ local function hit(engine: Engine, note: NoteState, index: number, time: number)
 		Index = index,
 		Judgment = judgment,
 		Time = time,
+		ScoreDelta = engine.Score - previousScore,
 	}
 	engine.LastEvent = event
 	return event
@@ -136,6 +143,7 @@ function Engine.Update(engine: Engine, time: number, cursorX: number, cursorY: n
 				Index = index,
 				Judgment = "MISS",
 				Time = time,
+				ScoreDelta = 0,
 			}
 			table.insert(events, event)
 			engine.LastEvent = event

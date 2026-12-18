@@ -6,6 +6,7 @@ export type BorderSkin = {
 }
 
 local list: { BorderSkin } = {
+	{ Id = "none", Name = "none" },
 	{ Id = "border", Name = "border" },
 	{ Id = "corners", Name = "corners" },
 	{ Id = "diamonds", Name = "diamonds" },
@@ -24,7 +25,7 @@ end
 
 local BorderSkins = {
 	List = list,
-	DefaultId = "corners",
+	DefaultId = "none",
 	Get = function(id: string): BorderSkin
 		return byId[id] or byId.corners
 	end,

@@ -94,8 +94,17 @@ function Settings.new(context: Types.Context, gui: ScreenGui): Types.Screen
 			if noteLayer then
 				for index, child in noteLayer:GetChildren() do
 					if child:IsA("Frame") and child.Name ~= "PreviewCursor" then
-						child.BackgroundColor3 = colorSet.Notes[(index - 1) % #colorSet.Notes + 1]
-						child.Size = UDim2.fromScale(0.1 * settings.NoteScale, 0.1 * settings.NoteScale)
+						local noteColor = colorSet.Notes[(index - 1) % #colorSet.Notes + 1]
+						local noteIndex = tonumber(string.match(child.Name, "%d+")) or index
+						local noteScales = { 0.035, 0.05, 0.07, 0.1, 0.13 }
+						local noteSize = noteScales[math.clamp(noteIndex, 1, #noteScales)]
+						child.BackgroundColor3 = noteColor
+						child.Size =
+							UDim2.fromScale(noteSize * settings.NoteScale, noteSize * settings.NoteScale)
+						local stroke = child:FindFirstChildOfClass("UIStroke")
+						if stroke then
+							stroke.Color = noteColor
+						end
 					end
 				end
 			end

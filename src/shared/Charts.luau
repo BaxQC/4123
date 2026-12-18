@@ -5,6 +5,8 @@ local Maps = require(script.Parent.Config.Maps)
 
 export type Note = {
 	Time: number,
+	StartX: number,
+	StartY: number,
 	X: number,
 	Y: number,
 	Index: number,
@@ -45,10 +47,9 @@ end
 
 function Charts.NotePosition(note: Note, time: number, approachTime: number): (number, number, number, number)
 	local progress = math.clamp((time - (note.Time - approachTime)) / approachTime, 0, 1)
-	local eased = progress * progress * (3 - 2 * progress)
-	local x = 0.5 + (note.X - 0.5) * eased
-	local y = 0.5 + (note.Y - 0.5) * eased
-	return x, y, 0.32 + 0.68 * progress, progress
+	local x = note.StartX + (note.X - note.StartX) * progress
+	local y = note.StartY + (note.Y - note.StartY) * progress
+	return x, y, 0.2 + 0.8 * progress, progress
 end
 
 local function nextRandom(state: number): (number, number)
@@ -67,6 +68,8 @@ function Charts.Build(map: Maps.MapInfo, difficulty: string): Chart
 	local notes: { Note } = {}
 	local time = leadIn
 	local noteIndex = 0
+	local previousX = 0.5
+	local previousY = 0.5
 
 	while time < endTime do
 		local rhythmRoll: number
@@ -92,17 +95,31 @@ function Charts.Build(map: Maps.MapInfo, difficulty: string): Chart
 			continue
 		end
 
-		local xRoll: number
-		local yRoll: number
-		xRoll, state = nextRandom(state)
-		yRoll, state = nextRandom(state)
+		local x: number
+		local y: number
+		local distanceFromPrevious = 0
+		local attempts = 0
+		repeat
+			local xRoll: number
+			local yRoll: number
+			xRoll, state = nextRandom(state)
+			yRoll, state = nextRandom(state)
+			x = 0.26 + xRoll * 0.48
+			y = 0.4 + yRoll * 0.2
+			distanceFromPrevious = (x - previousX) ^ 2 + (y - previousY) ^ 2
+			attempts += 1
+		until distanceFromPrevious >= 0.05 or attempts >= 8
 		noteIndex += 1
 		table.insert(notes, {
 			Time = time,
-			X = 0.14 + xRoll * 0.72,
-			Y = 0.14 + yRoll * 0.72,
+			StartX = previousX,
+			StartY = previousY,
+			X = x,
+			Y = y,
 			Index = noteIndex,
 		})
+		previousX = x
+		previousY = y
 		time += gapInBeats * beat
 	end
 

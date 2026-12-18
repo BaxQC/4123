@@ -11,7 +11,20 @@ function Tutorial.new(context: Types.Context, gui: ScreenGui): Types.Screen
 	local trove = Trove.new()
 	local finish = gui:FindFirstChild("FinishButton", true)
 	local skip = gui:FindFirstChild("SkipButton", true)
+	local subtitle = gui:FindFirstChild("SubtitleLabel", true)
+	local controls = gui:FindFirstChild("ControlsLabel", true)
+	local timing = gui:FindFirstChild("TimingLabel", true)
 	local completed = false
+
+	if subtitle and subtitle:IsA("TextLabel") then
+		subtitle.Text = "Targets move through the open field and grow as the beat approaches."
+	end
+	if controls and controls:IsA("TextLabel") then
+		controls.Text = "Move your mouse or finger into each square. No clicking is needed."
+	end
+	if timing and timing:IsA("TextLabel") then
+		timing.Text = "Be inside the square as it reaches the beat. Accurate hits build your combo."
+	end
 
 	local function beginRun()
 		if completed then
